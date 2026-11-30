@@ -76,11 +76,13 @@ class NoticeApiClient {
     required String deviceId,
     required String fcmToken,
     required String platform,
+    bool groupedNotifications = false,
   }) {
     return _send('/devices/register', 'POST', {
       'device_id': deviceId,
       'fcm_token': fcmToken,
       'platform': platform,
+      'grouped_notifications': groupedNotifications,
     });
   }
 

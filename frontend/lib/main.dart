@@ -451,6 +451,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
             deviceId: identity['id']!,
             fcmToken: token,
             platform: 'android',
+            groupedNotifications: true,
           );
           if (!mounted) return;
           setState(() {
@@ -486,13 +487,6 @@ class _NoticeHomePageState extends State<NoticeHomePage>
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
     await _loadNotices(resetPage: true);
-    final notification = message.notification;
-    await _native.invokeMethod<void>('showNotification', {
-      'title': notification?.title ?? '새 공지 알림',
-      'body': notification?.body ?? '새 공지사항이 등록되었습니다.',
-      'url': message.data['url'],
-      'notice_id': message.data['notice_id'],
-    });
   }
 
   void _resetScroll() {

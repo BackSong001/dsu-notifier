@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { importPKCS8, SignJWT } from 'npm:jose@5.10.0';
-import { classifyFcmError } from '../_shared/fcm.ts';
+import { buildFcmMessage, classifyFcmError } from '../_shared/fcm.ts';
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 async function accessToken() {
   const key = await importPKCS8(Deno.env.get('FCM_PRIVATE_KEY')!.replaceAll('\\n', '\n'), 'RS256');
@@ -41,11 +41,7 @@ Deno.serve(async (request) => {
         const response = await fetch(`https://fcm.googleapis.com/v1/projects/${Deno.env.get('FCM_PROJECT_ID')}/messages:send`, {
           method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(15_000),
-          body: JSON.stringify({ message: {
-            token: item.fcm_token, notification: { title: item.title, body: '새 공지사항이 등록되었습니다.' },
-            data: { url: item.url, notice_id: item.notice_id },
-            android: { notification: { channel_id: 'new_notices', tag: item.notice_id } },
-          } }),
+          body: JSON.stringify({ message: buildFcmMessage(item) }),
         });
         if (response.ok) {
           update = { status: 'sent', sent_at: new Date().toISOString(), last_error: null };

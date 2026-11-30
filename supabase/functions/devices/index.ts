@@ -19,12 +19,14 @@ Deno.serve(async (request) => {
 
   if (request.method === 'POST' && path === '/register') {
     const value = await body(request);
-    if (!uuid.test(value?.device_id ?? '') || typeof value?.fcm_token !== 'string' || !value.fcm_token.trim() || value.fcm_token.length > 4096 || !['android', 'ios'].includes(value.platform)) {
+    if (!uuid.test(value?.device_id ?? '') || typeof value?.fcm_token !== 'string' || !value.fcm_token.trim() || value.fcm_token.length > 4096 || !['android', 'ios'].includes(value.platform) || (value.grouped_notifications !== undefined && typeof value.grouped_notifications !== 'boolean')) {
       return json({ error: 'INVALID_DEVICE', message: '디바이스 등록 정보를 확인해 주세요.' }, 400);
     }
     const { data, error } = await supabase.rpc('register_device', { device_id_input: value.device_id, token_input: value.fcm_token, platform_input: value.platform, hash_input: hash });
     if (error) return json({ error: 'DATABASE_ERROR', message: '디바이스 등록에 실패했습니다.' }, 500);
     if (!data) return json({ error: 'UNAUTHORIZED', message: '디바이스 인증에 실패했습니다.' }, 401);
+    const { error: capabilityError } = await supabase.from('devices').update({ grouped_notifications: value.grouped_notifications === true }).eq('device_id', value.device_id);
+    if (capabilityError) return json({ error: 'DATABASE_ERROR', message: '디바이스 설정 저장에 실패했습니다.' }, 500);
     return json({ device_id: value.device_id, registered: true });
   }
   const match = path.match(/^\/([^/]+)(?:\/(preferences|notice-preferences|saved-notices))?$/);

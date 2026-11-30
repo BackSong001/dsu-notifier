@@ -13,6 +13,7 @@ begin
   if not register_device('11111111-1111-4111-8111-111111111111', 'fixture-token', 'android', repeat('a',64)) then
     raise exception 'Registration failed';
   end if;
+  if (select grouped_notifications from devices where device_id='11111111-1111-4111-8111-111111111111') then raise exception 'Legacy notification mode must default off'; end if;
   if register_device('11111111-1111-4111-8111-111111111111', 'hijacked-token', 'android', repeat('b',64)) then
     raise exception 'Device hijacked';
   end if;
@@ -46,6 +47,8 @@ do $$ begin
   if (select is_notice from notices where source_idx='101') is not true then raise exception 'Pin transition lost'; end if;
   if (select number from notices where source_idx='101') is not null then raise exception 'Pinned number not cleared'; end if;
   if (select count(*) from notification_outbox) <> 2 then raise exception 'Pin transition duplicated outbox'; end if;
+  update devices set active=true, grouped_notifications=true;
+  if not (select grouped_notifications from claim_notifications()) then raise exception 'Grouped notification capability missing'; end if;
 end $$;
 do $$ begin
   perform vault.create_secret('https://example.invalid/functions/v1','dsu_functions_url');

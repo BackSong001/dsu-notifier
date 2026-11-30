@@ -7,6 +7,11 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
+    implementation("com.google.firebase:firebase-messaging")
+}
+
 val releaseSigning = Properties().apply {
     val propertiesFile = rootProject.file("key.properties")
     if (propertiesFile.exists()) propertiesFile.inputStream().use { load(it) }

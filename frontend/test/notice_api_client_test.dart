@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dsu_notifier/api_client.dart';
 import 'package:dsu_notifier/models/notice.dart';
@@ -50,5 +53,25 @@ void main() {
       'notice-1',
       'notice-2',
     });
+  });
+
+  test('registers Android support for grouped notifications', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final client = NoticeApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+
+    final registration = client.registerDevice(
+      deviceId: 'device-1',
+      fcmToken: 'fixture-token',
+      platform: 'android',
+      groupedNotifications: true,
+    );
+    final request = await server.first;
+    final payload = jsonDecode(await utf8.decoder.bind(request).join());
+    request.response.write('{"registered":true}');
+    await request.response.close();
+
+    expect((await registration)['registered'], isTrue);
+    expect(payload['grouped_notifications'], isTrue);
   });
 }

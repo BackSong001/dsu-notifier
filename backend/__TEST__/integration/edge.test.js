@@ -30,8 +30,10 @@ test('deployed Edge APIs enforce ownership and page/search saved notices', async
       published_at: i === 0 ? '2020-01-01' : '2026-11-08', view_count:0,
       url:`https://www.dongseo.ac.kr/kr/?pCode=MN2000194&idx=${900000000+i}`, is_notice:false}));
     assert.equal((await api('/rest/v1/notices', {method:'POST', body:notices, admin:true})).status,201);
-    const register = {device_id:deviceId, fcm_token:`fixture-${deviceId}`, platform:'android'};
+    const register = {device_id:deviceId, fcm_token:`fixture-${deviceId}`, platform:'android', grouped_notifications:true};
     assert.equal((await api('/functions/v1/devices/register',{method:'POST',body:register})).status,200);
+    const registeredDevice = await api(`/rest/v1/devices?device_id=eq.${deviceId}&select=grouped_notifications`,{admin:true});
+    assert.equal(registeredDevice.body[0].grouped_notifications,true);
     assert.equal((await api('/functions/v1/devices/register',{method:'POST',body:register,secret:randomBytes(32).toString('base64url')})).status,401);
     assert.equal((await api(`/functions/v1/devices/${deviceId}/preferences`, {secret:'wrong'})).status,401);
     assert.equal((await api('/functions/v1/devices/register',{method:'POST',body:{...register,device_id:duplicateDeviceId}})).status,401);
