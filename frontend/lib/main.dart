@@ -320,6 +320,9 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   final _scrollController = ScrollController();
   String _selectedBoard = _boards.first.code;
   String _selectedMenu = '홈';
+  Timer? _exitWindow;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _exitPrompt;
+  bool _drawerOpen = false;
   String _query = '';
   int _page = 1;
   bool _loading = false;
@@ -361,6 +364,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
 
   @override
   void dispose() {
+    _exitWindow?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     _scrollController.dispose();
@@ -371,6 +375,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _cancelExit();
     if (state == AppLifecycleState.resumed &&
         !_fixtureMode &&
         widget.client == null &&
@@ -610,6 +615,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
 
   void _handleCafeteriaMenu(_CafeteriaMenu menu) {
     Navigator.pop(context);
+    if (_selectedMenu != '홈') _activateMenu('홈');
     _openCafeteriaMenu(menu);
   }
 
@@ -628,6 +634,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   }
 
   void _openGlobalVillageMealPlan() {
+    _cancelExit();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) =>
@@ -757,6 +764,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     if (menu == '학사별 공지사항' || menu == '키워드 알람') return;
     Navigator.pop(context);
     if (menu == '설정') {
+      if (_selectedMenu != '홈') _activateMenu('홈');
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => SettingsPage(deviceId: _deviceId),
@@ -768,6 +776,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   }
 
   void _activateMenu(String menu) {
+    _cancelExit();
     setState(() {
       _selectedMenu = menu;
       _page = 1;
@@ -779,12 +788,30 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     _loadNotices(resetPage: true);
   }
 
-  void _openAlarmSettings() {
-    setState(() {
-      _selectedMenu = '알람설정';
-      _page = 1;
-    });
-    _loadNotices(resetPage: true);
+  void _openAlarmSettings() => _activateMenu('알람설정');
+
+  void _cancelExit() {
+    _exitWindow?.cancel();
+    _exitWindow = null;
+    _exitPrompt?.close();
+    _exitPrompt = null;
+  }
+
+  void _handleBack() {
+    if (_selectedMenu != '홈') {
+      _activateMenu('홈');
+      return;
+    }
+    if (_exitWindow?.isActive == true) {
+      _cancelExit();
+      SystemNavigator.pop();
+      return;
+    }
+    const interval = Duration(seconds: 2);
+    _exitPrompt = ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('뒤로가기를 한 번 더 누르면 종료합니다.'), duration: interval),
+    );
+    _exitWindow = Timer(interval, _cancelExit);
   }
 
   void _selectBoard(String board) {
@@ -895,70 +922,82 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   Widget build(BuildContext context) {
     final pageCount = _pageCount;
     if (_page > pageCount) _page = pageCount;
-    return Scaffold(
-      drawer: _buildDrawer(),
-      appBar: AppBar(
-        title: const Text(
-          '동서알리미',
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            color: _DsuColors.primary,
+    return PopScope<void>(
+      canPop: _drawerOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_drawerOpen) _handleBack();
+      },
+      child: Scaffold(
+        drawer: _buildDrawer(),
+        onDrawerChanged: (open) {
+          if (open) _cancelExit();
+          setState(() => _drawerOpen = open);
+        },
+        appBar: AppBar(
+          leading: _selectedMenu == '홈' ? null : BackButton(onPressed: _handleBack),
+          title: const Text(
+            '동서알리미',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: _DsuColors.primary,
+            ),
           ),
-        ),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            tooltip: '알람설정',
-            onPressed: _openAlarmSettings,
-            icon: const Icon(Icons.notifications_active_outlined),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (_selectedMenu == '공지사항') _buildBoardTabs(),
-            if (!_fixtureMode && !_permissionGranted)
-              MaterialBanner(
-                content: Text('알림 권한이 꺼져 있습니다. 설정에서 허용해 주세요.'),
-                actions: [
-                  TextButton(
-                    onPressed: () async {
-                      try {
-                        await _native.invokeMethod<void>(
-                          'openNotificationSettings',
-                        );
-                      } on PlatformException catch (error) {
-                        if (mounted)
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('알림 설정을 열 수 없습니다: ${error.code}'),
-                            ),
-                          );
-                      }
-                    },
-                    child: const Text('설정 열기'),
-                  ),
-                ],
-              )
-            else if (!_fixtureMode && _pushError != null)
-              MaterialBanner(
-                content: Text(_pushError!),
-                actions: [
-                  TextButton(
-                    onPressed: () async {
-                      await _registerForPush();
-                    },
-                    child: const Text('다시 연결'),
-                  ),
-                ],
-              ),
-            Expanded(
-              child: _selectedMenu == '홈'
-                  ? _buildDashboard()
-                  : _buildContent(pageCount),
+          centerTitle: true,
+          actions: [
+            if (_selectedMenu != '홈') const DrawerButton(),
+            IconButton(
+              tooltip: '알람설정',
+              onPressed: _openAlarmSettings,
+              icon: const Icon(Icons.notifications_active_outlined),
             ),
           ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (_selectedMenu == '공지사항') _buildBoardTabs(),
+              if (!_fixtureMode && !_permissionGranted)
+                MaterialBanner(
+                  content: Text('알림 권한이 꺼져 있습니다. 설정에서 허용해 주세요.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () async {
+                        try {
+                          await _native.invokeMethod<void>(
+                            'openNotificationSettings',
+                          );
+                        } on PlatformException catch (error) {
+                          if (mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('알림 설정을 열 수 없습니다: ${error.code}'),
+                              ),
+                            );
+                        }
+                      },
+                      child: const Text('설정 열기'),
+                    ),
+                  ],
+                )
+              else if (!_fixtureMode && _pushError != null)
+                MaterialBanner(
+                  content: Text(_pushError!),
+                  actions: [
+                    TextButton(
+                      onPressed: () async {
+                        await _registerForPush();
+                      },
+                      child: const Text('다시 연결'),
+                    ),
+                  ],
+                ),
+              Expanded(
+                child: _selectedMenu == '홈'
+                    ? _buildDashboard()
+                    : _buildContent(pageCount),
+              ),
+            ],
+          ),
         ),
       ),
     );
