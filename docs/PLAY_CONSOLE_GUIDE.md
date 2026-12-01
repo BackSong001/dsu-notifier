@@ -14,9 +14,9 @@
 | 가격 | 무료 |
 | 지원 이메일 | jhgu2014@gmail.com |
 | 배포 파일 | 서명된 `frontend/build/app/outputs/bundle/release/app-release.aab` |
-| 개인정보처리방침 | https://kxdumukxhocegsnbcfmz.supabase.co/functions/v1/legal/privacy |
-| 서비스 이용약관 | https://kxdumukxhocegsnbcfmz.supabase.co/functions/v1/legal/terms |
-| 데이터 삭제 안내 | https://kxdumukxhocegsnbcfmz.supabase.co/functions/v1/legal/deletion |
+| 개인정보처리방침 | https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/privacy |
+| 서비스 이용약관 | https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/terms |
+| 데이터 삭제 안내 | https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/deletion |
 
 공개 정책은 로그인·지역 제한·PDF 없이 읽는 텍스트다. 제출 전에 시크릿 창에서 세 URL을 모두 확인한다. 앱에서는 메뉴 → 설정 → 약관 및 정책에 같은 원본을 포함하므로 인터넷 없이 읽을 수 있다. 배포 완료 여부와 산출물 검사는 `docs/RELEASE.md`의 이번 버전 기록을 확인한다.
 
