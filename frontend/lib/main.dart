@@ -331,7 +331,8 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   String? _loadError;
   String? _pushError;
   bool _permissionGranted = true;
-  bool _preferencesReady = false;
+  bool _boardsReady = false;
+  bool _savedReady = false;
   bool _registering = false;
   int _preferenceGeneration = 0;
   int _loadGeneration = 0;
@@ -341,7 +342,8 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   final _savingNotices = <String>{};
   StreamSubscription<String>? _tokenSubscription;
   bool get _fixtureMode => widget.initialNotices != null;
-  bool get _canSave => _fixtureMode || (_deviceId != null && _preferencesReady);
+  bool get _canSaveBoard => _fixtureMode || _boardsReady;
+  bool get _canSaveNotice => _fixtureMode || _savedReady;
   final _alarmBoards = <String>{};
   final _savedNotices = <String>{};
   StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
@@ -400,28 +402,41 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   }
 
   Future<void> _restorePreferences() async {
-    if (_savingBoards.isNotEmpty || _savingNotices.isNotEmpty) return;
     final generation = ++_preferenceGeneration;
-    if (mounted) setState(() => _preferencesReady = false);
+    final deviceId = _deviceId!;
+    final client = _client!;
+    bool current() => mounted && generation == _preferenceGeneration;
+    Future<void> loadBoards() async {
+      final boards = await client.getPreferences(deviceId);
+      if (current()) {
+        setState(() {
+          _boardsReady = true;
+          _alarmBoards
+            ..clear()
+            ..addAll(boards.keys.where((key) => boards[key] == true));
+        });
+      }
+    }
+
+    Future<void> loadSaved() async {
+      final saved = await client.getNoticePreferences(deviceId);
+      if (current()) {
+        setState(() {
+          _savedReady = true;
+          _savedNotices
+            ..clear()
+            ..addAll(saved);
+        });
+      }
+    }
+
     try {
-      final boards = await _client!.getPreferences(_deviceId!);
-      final saved = await _client!.getNoticePreferences(_deviceId!);
-      if (!mounted || generation != _preferenceGeneration) return;
-      setState(() {
-        _preferencesReady = true;
-        _alarmBoards
-          ..clear()
-          ..addAll(
-            boards.entries
-                .where((entry) => entry.value)
-                .map((entry) => entry.key),
-          );
-        _savedNotices
-          ..clear()
-          ..addAll(saved);
-      });
+      await Future.wait([
+        if (!_boardsReady) loadBoards(),
+        if (!_savedReady) loadSaved(),
+      ], eagerError: true);
     } catch (_) {
-      if (mounted) setState(() => _pushError = '설정을 불러오지 못했습니다. 다시 연결해 주세요.');
+      if (current()) setState(() => _pushError = '설정을 불러오지 못했습니다. 다시 연결해 주세요.');
     }
   }
 
@@ -513,16 +528,13 @@ class _NoticeHomePageState extends State<NoticeHomePage>
       return;
     }
     final menu = _selectedMenu;
+    if (menu == '알람설정') return;
     final board = _selectedBoard;
     setState(() {
       _loading = true;
       _loadError = null;
     });
     try {
-      if (menu == '알람설정') {
-        if (_deviceId != null) await _restorePreferences();
-        return;
-      }
       final result = menu == '홈'
           ? await _client!.getNotices(limit: 100)
           : menu == '저장된 공지'
@@ -838,7 +850,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   }
 
   Future<void> _toggleBoardAlarm(String boardCode) async {
-    if (!_canSave || _savingBoards.contains(boardCode)) return;
+    if (!_canSaveBoard || _savingBoards.contains(boardCode)) return;
     final enabled = !_alarmBoards.contains(boardCode);
     setState(() => _savingBoards.add(boardCode));
     try {
@@ -863,7 +875,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   }
 
   Future<void> _toggleSavedNotice(String noticeId) async {
-    if (!_canSave || _savingNotices.contains(noticeId)) return;
+    if (!_canSaveNotice || _savingNotices.contains(noticeId)) return;
     final saved = !_savedNotices.contains(noticeId);
     setState(() => _savingNotices.add(noticeId));
     try {
@@ -1069,7 +1081,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
                 notice: notice,
                 onTap: () => _openNotice(notice.url),
                 saved: _savedNotices.contains(notice.id),
-                onToggleSaved: _canSave && !_savingNotices.contains(notice.id)
+                onToggleSaved: _canSaveNotice && !_savingNotices.contains(notice.id)
                     ? () => _toggleSavedNotice(notice.id)
                     : null,
               ),
@@ -1342,7 +1354,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
               IconButton(
                 tooltip:
                     '${_boardLabel(_selectedBoard)} 알림 ${_alarmBoards.contains(_selectedBoard) ? '끄기' : '켜기'}',
-                onPressed: _canSave && !_savingBoards.contains(_selectedBoard)
+                onPressed: _canSaveBoard && !_savingBoards.contains(_selectedBoard)
                     ? () => _toggleBoardAlarm(_selectedBoard)
                     : null,
                 color: _alarmBoards.contains(_selectedBoard)
@@ -1460,11 +1472,11 @@ class _NoticeHomePageState extends State<NoticeHomePage>
                       board.label,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    subtitle: Text(enabled ? '새 공지 알림 켜짐' : '새 공지 알림 꺼짐'),
+                    subtitle: Text(!_canSaveBoard ? '설정 확인 중' : enabled ? '새 공지 알림 켜짐' : '새 공지 알림 꺼짐'),
                     value: enabled,
                     activeColor: _DsuColors.primary,
                     onChanged:
-                        _canSave && !_savingBoards.contains(board.code)
+                        _canSaveBoard && !_savingBoards.contains(board.code)
                         ? (_) => _toggleBoardAlarm(board.code)
                         : null,
                   ),

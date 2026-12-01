@@ -42,6 +42,13 @@ class FakeClient extends NoticeApiClient {
 }
 
 class DelayedPreferencesClient extends FakeClient {
+  int boardReads = 0;
+  @override
+  Future<Map<String, bool>> getPreferences(String deviceId) async {
+    boardReads++;
+    return {"MN2000194": true};
+  }
+
   final preferences = Completer<Set<String>>();
   @override
   Future<Set<String>> getNoticePreferences(String deviceId) =>
@@ -91,6 +98,22 @@ void main() {
       isNull,
     );
   });
+  testWidgets('alarm settings reuse board preferences while saved notices load', (tester) async {
+    final client = DelayedPreferencesClient();
+    await tester.pumpWidget(DsuNotifierApp(client: client, deviceId: 'test-device'));
+    for (var visit = 0; visit < 2; visit++) {
+      await tester.tap(find.byTooltip('알람설정'));
+      await tester.pumpAndSettle();
+      final board = tester.widget<SwitchListTile>(find.byType(SwitchListTile).first);
+      expect(board.value, isTrue);
+      expect(board.onChanged, isNotNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(client.boardReads, 1);
+    client.preferences.complete({});
+  });
+
   testWidgets('blocks writes until preferences are restored', (tester) async {
     final client = DelayedPreferencesClient();
     await tester.pumpWidget(
