@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'api_client.dart';
+import 'cafeteria_pages.dart';
 import 'settings_page.dart';
 import 'models/notice.dart';
 
@@ -27,7 +28,12 @@ const _boards = <({String code, String label})>[
   (code: 'MN2000196', label: '입찰'),
 ];
 
-enum _CafeteriaMenuType { info, newMillennium, globalVillageMealPlan }
+enum _CafeteriaMenuType {
+  info,
+  newMillennium,
+  globalVillageMealPlan,
+  foodTheFarm,
+}
 
 class _CafeteriaMenu {
   const _CafeteriaMenu({
@@ -55,6 +61,11 @@ const _cafeteriaMenus = [
     label: '뉴밀학식',
     icon: Icons.restaurant_menu,
     type: _CafeteriaMenuType.newMillennium,
+  ),
+  _CafeteriaMenu(
+    label: '푸드더팜',
+    icon: Icons.storefront_outlined,
+    type: _CafeteriaMenuType.foodTheFarm,
   ),
 ];
 
@@ -237,11 +248,13 @@ class DsuNotifierApp extends StatelessWidget {
     this.initialNotices,
     this.client,
     this.deviceId,
+    this.initialPermissionGranted = true,
   });
 
   final List<Notice>? initialNotices;
   final NoticeApiClient? client;
   final String? deviceId;
+  final bool initialPermissionGranted;
 
   @override
   Widget build(BuildContext context) {
@@ -291,6 +304,7 @@ class DsuNotifierApp extends StatelessWidget {
         initialNotices: initialNotices,
         client: client,
         deviceId: deviceId,
+        initialPermissionGranted: initialPermissionGranted,
       ),
     );
   }
@@ -302,11 +316,13 @@ class NoticeHomePage extends StatefulWidget {
     this.initialNotices,
     this.client,
     this.deviceId,
+    this.initialPermissionGranted = true,
   });
 
   final List<Notice>? initialNotices;
   final NoticeApiClient? client;
   final String? deviceId;
+  final bool initialPermissionGranted;
 
   @override
   State<NoticeHomePage> createState() => _NoticeHomePageState();
@@ -330,8 +346,9 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   NoticeApiClient? _client;
   String? _loadError;
   String? _pushError;
-  bool _permissionGranted = true;
+  late bool _permissionGranted;
   bool _boardsReady = false;
+  bool _hasExplicitBoardPreferences = false;
   bool _savedReady = false;
   bool _registering = false;
   int _preferenceGeneration = 0;
@@ -342,7 +359,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   final _savingNotices = <String>{};
   StreamSubscription<String>? _tokenSubscription;
   bool get _fixtureMode => widget.initialNotices != null;
-  bool get _canSaveBoard => _fixtureMode || _boardsReady;
+  bool get _canSaveBoard => (_fixtureMode || _boardsReady) && _permissionGranted;
   bool get _canSaveNotice => _fixtureMode || _savedReady;
   final _alarmBoards = <String>{};
   final _savedNotices = <String>{};
@@ -352,6 +369,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _permissionGranted = widget.initialPermissionGranted;
     _notices = [...(widget.initialNotices ?? <Notice>[])];
     _client =
         widget.client ??
@@ -387,15 +405,80 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     }
   }
 
+  Future<void> _openNotificationSettings() async {
+    try {
+      await _native.invokeMethod<void>('openNotificationSettings');
+    } on PlatformException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('알림 설정을 열 수 없습니다: ${error.code}')),
+        );
+      }
+    }
+  }
+
+  void _showPermissionDeniedNotice() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('알림이 거절되었습니다. 기기 알람 설정에서 알림을 허용하고 이용할 수 있습니다.'),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(
+          label: '설정 열기',
+          onPressed: _openNotificationSettings,
+        ),
+      ),
+    );
+  }
+
+  Map<String, bool> _allBoardsEnabled() => {
+    for (final board in _boards) board.code: true,
+  };
+
+  Future<void> _enableAllBoardsByDefault({int? expectedGeneration}) async {
+    if (_fixtureMode ||
+        !_permissionGranted ||
+        _hasExplicitBoardPreferences ||
+        _client == null ||
+        _deviceId == null) {
+      return;
+    }
+    final allEnabled = _allBoardsEnabled();
+    await _client!.savePreferences(_deviceId!, allEnabled);
+    if (!mounted) return;
+    if (expectedGeneration != null &&
+        expectedGeneration != _preferenceGeneration) {
+      return;
+    }
+    setState(() {
+      _boardsReady = true;
+      _hasExplicitBoardPreferences = true;
+      _alarmBoards
+        ..clear()
+        ..addAll(allEnabled.keys);
+    });
+  }
+
   Future<void> _updatePermission() async {
     try {
       final settings = await FirebaseMessaging.instance
           .getNotificationSettings();
-      if (mounted)
-        setState(
-          () => _permissionGranted =
-              settings.authorizationStatus == AuthorizationStatus.authorized,
-        );
+      final wasGranted = _permissionGranted;
+      final granted =
+          settings.authorizationStatus == AuthorizationStatus.authorized;
+      if (mounted) setState(() => _permissionGranted = granted);
+      if (!wasGranted &&
+          granted &&
+          _boardsReady &&
+          !_hasExplicitBoardPreferences) {
+        try {
+          await _enableAllBoardsByDefault();
+        } catch (_) {
+          if (mounted) {
+            setState(() => _pushError = '알람 설정을 초기화하지 못했습니다. 다시 연결해 주세요.');
+          }
+        }
+      }
     } catch (_) {
       if (mounted) setState(() => _pushError = '알림 상태를 확인하지 못했습니다.');
     }
@@ -408,14 +491,26 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     bool current() => mounted && generation == _preferenceGeneration;
     Future<void> loadBoards() async {
       final boards = await client.getPreferences(deviceId);
-      if (current()) {
-        setState(() {
-          _boardsReady = true;
-          _alarmBoards
-            ..clear()
-            ..addAll(boards.keys.where((key) => boards[key] == true));
-        });
+      if (!current()) return;
+      if (boards.isEmpty) {
+        if (_permissionGranted) {
+          await _enableAllBoardsByDefault(expectedGeneration: generation);
+        } else {
+          setState(() {
+            _boardsReady = true;
+            _hasExplicitBoardPreferences = false;
+            _alarmBoards.clear();
+          });
+        }
+        return;
       }
+      setState(() {
+        _boardsReady = true;
+        _hasExplicitBoardPreferences = true;
+        _alarmBoards
+          ..clear()
+          ..addAll(boards.keys.where((key) => boards[key] == true));
+      });
     }
 
     Future<void> loadSaved() async {
@@ -457,11 +552,12 @@ class _NoticeHomePageState extends State<NoticeHomePage>
       FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission();
-      if (mounted)
-        setState(
-          () => _permissionGranted =
-              settings.authorizationStatus == AuthorizationStatus.authorized,
-        );
+      final granted =
+          settings.authorizationStatus == AuthorizationStatus.authorized;
+      if (mounted) {
+        setState(() => _permissionGranted = granted);
+        if (!granted) _showPermissionDeniedNotice();
+      }
       _foregroundMessageSubscription ??= FirebaseMessaging.onMessage.listen(
         _handleForegroundMessage,
       );
@@ -634,7 +730,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   void _openCafeteriaMenu(_CafeteriaMenu menu) {
     switch (menu.type) {
       case _CafeteriaMenuType.info:
-        _showCafeteriaInfoDialog();
+        _openCafeteriaInfo();
         break;
       case _CafeteriaMenuType.globalVillageMealPlan:
         _openGlobalVillageMealPlan();
@@ -642,7 +738,30 @@ class _NoticeHomePageState extends State<NoticeHomePage>
       case _CafeteriaMenuType.newMillennium:
         _openNewMillenniumMenu();
         break;
+      case _CafeteriaMenuType.foodTheFarm:
+        _openFoodTheFarmMenu();
+        break;
     }
+  }
+
+  void _openCafeteriaInfo() {
+    _cancelExit();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CafeteriaInfoPage(
+          onOpenGlobalVillage: _openGlobalVillageMealPlan,
+          onOpenNewMillennium: _openNewMillenniumMenu,
+          onOpenFoodTheFarm: _openFoodTheFarmMenu,
+        ),
+      ),
+    );
+  }
+
+  void _openFoodTheFarmMenu() {
+    _cancelExit();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const FoodTheFarmPage()),
+    );
   }
 
   void _openGlobalVillageMealPlan() {
@@ -651,110 +770,6 @@ class _NoticeHomePageState extends State<NoticeHomePage>
       MaterialPageRoute<void>(
         builder: (_) =>
             _GlobalVillageMealPlanPage(client: _client, deviceId: _deviceId),
-      ),
-    );
-  }
-
-  void _showCafeteriaInfoDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.restaurant, color: _DsuColors.primary, size: 28),
-            const SizedBox(width: 12),
-            const Text(
-              '학식 이용 안내',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildInfoCard(
-                title: '글로벌빌리지',
-                color: _DsuColors.primary.withOpacity(0.1),
-                details: [
-                  '중식: 11:00 ~ 13:30',
-                  '석식: 17:00 ~ 18:30',
-                  '가격: 6,000원 (카드 결제)',
-                  '위치: 글로벌빌리지 6층',
-                ],
-              ),
-              const SizedBox(height: 12),
-              _buildInfoCard(
-                title: '뉴밀레니엄',
-                color: Colors.orange.withOpacity(0.1),
-                details: [
-                  '중식: 11:30 ~ 13:30',
-                  '가격: 7,000원 (현금, 계좌이체)',
-                  '위치: 뉴밀레니엄관 15층',
-                ],
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('닫기'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoCard({
-    required String title,
-    required Color color,
-    required List<String> details,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _DsuColors.borderLight),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: _DsuColors.text,
-            ),
-          ),
-          const SizedBox(height: 10),
-          ...details.map(
-            (detail) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.check_circle_outline,
-                    size: 16,
-                    color: _DsuColors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    detail,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: _DsuColors.text,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -773,7 +788,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   }
 
   void _selectMenu(String menu) {
-    if (menu == '학사별 공지사항' || menu == '키워드 알람') return;
+    if (menu == '학사별 공지사항') return;
     Navigator.pop(context);
     if (menu == '설정') {
       if (_selectedMenu != '홈') _activateMenu('홈');
@@ -970,23 +985,12 @@ class _NoticeHomePageState extends State<NoticeHomePage>
               if (_selectedMenu == '공지사항') _buildBoardTabs(),
               if (!_fixtureMode && !_permissionGranted)
                 MaterialBanner(
-                  content: Text('알림 권한이 꺼져 있습니다. 설정에서 허용해 주세요.'),
+                  content: const Text(
+                    '알림 권한이 꺼져 있습니다. 기기 알람 설정에서 알림을 허용하고 이용할 수 있습니다.',
+                  ),
                   actions: [
                     TextButton(
-                      onPressed: () async {
-                        try {
-                          await _native.invokeMethod<void>(
-                            'openNotificationSettings',
-                          );
-                        } on PlatformException catch (error) {
-                          if (mounted)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('알림 설정을 열 수 없습니다: ${error.code}'),
-                              ),
-                            );
-                        }
-                      },
+                      onPressed: _openNotificationSettings,
                       child: const Text('설정 열기'),
                     ),
                   ],
@@ -1149,7 +1153,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
                   icon: Icons.restaurant_outlined,
                   title: '학식정보',
                   subtitle: '운영 시간과 위치',
-                  onTap: _showCafeteriaInfoDialog,
+                  onTap: _openCafeteriaInfo,
                 ),
                 _dashboardShortcut(
                   width: (constraints.maxWidth - 12) / 2,
@@ -1451,6 +1455,39 @@ class _NoticeHomePageState extends State<NoticeHomePage>
             '게시판별 새 공지 알림을 설정하세요.',
             style: TextStyle(color: _DsuColors.secondaryText),
           ),
+          if (!_permissionGranted) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _DsuColors.primaryLight,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _DsuColors.primary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '기기 알람 설정에서 알림을 허용하면 모든 알람 설정을 이용할 수 있습니다.',
+                    style: TextStyle(
+                      color: _DsuColors.text,
+                      fontSize: 13,
+                      height: 1.45,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: _openNotificationSettings,
+                    child: const Text('알림 권한 설정 열기'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Expanded(
             child: ListView.separated(
@@ -1458,7 +1495,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (_, index) {
                 final board = _boards[index];
-                final enabled = _alarmBoards.contains(board.code);
+                final enabled = _permissionGranted && _alarmBoards.contains(board.code);
                 return Card(
                   margin: EdgeInsets.zero,
                   color: _DsuColors.surface,
@@ -1472,9 +1509,17 @@ class _NoticeHomePageState extends State<NoticeHomePage>
                       board.label,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    subtitle: Text(!_canSaveBoard ? '설정 확인 중' : enabled ? '새 공지 알림 켜짐' : '새 공지 알림 꺼짐'),
+                    subtitle: Text(
+                      !_permissionGranted
+                          ? '알림을 허용하면 설정할 수 있습니다'
+                          : !_canSaveBoard
+                          ? '설정 확인 중'
+                          : enabled
+                          ? '새 공지 알림 켜짐'
+                          : '새 공지 알림 꺼짐',
+                    ),
                     value: enabled,
-                    activeColor: _DsuColors.primary,
+                    activeThumbColor: _DsuColors.primary,
                     onChanged:
                         _canSaveBoard && !_savingBoards.contains(board.code)
                         ? (_) => _toggleBoardAlarm(board.code)
@@ -1707,7 +1752,6 @@ class _NoticeHomePageState extends State<NoticeHomePage>
             _menuTile('알람설정', Icons.notifications_active_outlined),
             _menuTile('저장된 공지', Icons.star_outline),
             _menuTile('설정', Icons.settings_outlined),
-            _menuTile('키워드 알람', Icons.manage_search_outlined, enabled: false),
           ],
         ),
       ),
