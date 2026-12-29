@@ -19,12 +19,25 @@ class NoticeApiClient {
     this.apiKey,
     this.deviceSecret,
     JsonFetcher? fetch,
-  }) : _fetch = fetch ?? ((uri) => _fetchJson(uri, apiKey, deviceSecret));
+  }) : _fetch = fetch;
 
   final String baseUrl;
   final String? apiKey;
-  final String? deviceSecret;
-  final JsonFetcher _fetch;
+  String? deviceSecret;
+  final JsonFetcher? _fetch;
+  HttpClient? _httpClient;
+
+  HttpClient get _client => _httpClient ??= HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10)
+    ..idleTimeout = const Duration(seconds: 15);
+
+  void close() {
+    _httpClient?.close();
+    _httpClient = null;
+  }
+
+  Future<Map<String, dynamic>> _getJson(Uri uri) =>
+      _fetch != null ? _fetch(uri) : _fetchJson(_client, uri, apiKey, deviceSecret);
 
   Future<NoticePage> getNotices({
     String? boardCode,
@@ -37,7 +50,7 @@ class NoticeApiClient {
     if (cursor != null) query['cursor'] = cursor;
     if (search != null && search.isNotEmpty) query['search'] = search;
     final uri = Uri.parse('$baseUrl/notices').replace(queryParameters: query);
-    final json = await _fetch(uri);
+    final json = await _getJson(uri);
     return NoticePage(
       items: (json['items'] as List<dynamic>)
           .map((item) => Notice.fromJson(item as Map<String, dynamic>))
@@ -70,7 +83,7 @@ class NoticeApiClient {
   Future<Map<String, dynamic>> _fetchDevice(
     String path, [
     Map<String, String>? query,
-  ]) => _fetch(Uri.parse('$baseUrl$path').replace(queryParameters: query));
+  ]) => _getJson(Uri.parse('$baseUrl$path').replace(queryParameters: query));
 
   Future<Map<String, dynamic>> registerDevice({
     required String deviceId,
@@ -94,7 +107,7 @@ class NoticeApiClient {
   }
 
   Future<Map<String, bool>> getPreferences(String deviceId) async {
-    final json = await _fetch(
+    final json = await _getJson(
       Uri.parse('$baseUrl/devices/$deviceId/preferences'),
     );
     final boards = json['boards'] as Map<String, dynamic>? ?? {};
@@ -102,7 +115,7 @@ class NoticeApiClient {
   }
 
   Future<Set<String>> getNoticePreferences(String deviceId) async {
-    final json = await _fetch(
+    final json = await _getJson(
       Uri.parse('$baseUrl/devices/$deviceId/notice-preferences'),
     );
     return ((json['notice_ids'] as List<dynamic>?) ?? [])
@@ -126,69 +139,58 @@ class NoticeApiClient {
     String method,
     Map<String, dynamic> payload,
   ) async {
-    final client = HttpClient();
-    try {
-      client.connectionTimeout = const Duration(seconds: 15);
-      final request = await client
-          .openUrl(method, Uri.parse('$baseUrl$path'))
-          .timeout(const Duration(seconds: 20));
-      if (deviceSecret != null)
-        request.headers.set('x-device-secret', deviceSecret!);
-      request.headers.contentType = ContentType.json;
-      if (apiKey != null) {
-        request.headers.set('apikey', apiKey!);
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
-      }
-      request.write(jsonEncode(payload));
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-      );
-      final body = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 20));
-      final result = body.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(body) as Map<String, dynamic>;
-      if (response.statusCode < 200 || response.statusCode >= 300)
-        throw Exception(result['error'] ?? 'HTTP ${response.statusCode}');
-      return result;
-    } finally {
-      client.close();
+    final request = await _client
+        .openUrl(method, Uri.parse('$baseUrl$path'))
+        .timeout(const Duration(seconds: 20));
+    if (deviceSecret != null)
+      request.headers.set('x-device-secret', deviceSecret!);
+    request.headers.contentType = ContentType.json;
+    if (apiKey != null) {
+      request.headers.set('apikey', apiKey!);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
     }
+    request.write(jsonEncode(payload));
+    final response = await request.close().timeout(
+      const Duration(seconds: 20),
+    );
+    final body = await response
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 20));
+    final result = body.isEmpty
+        ? <String, dynamic>{}
+        : jsonDecode(body) as Map<String, dynamic>;
+    if (response.statusCode < 200 || response.statusCode >= 300)
+      throw Exception(result['error'] ?? 'HTTP ${response.statusCode}');
+    return result;
   }
 
   static Future<Map<String, dynamic>> _fetchJson(
+    HttpClient client,
     Uri uri,
     String? apiKey,
     String? deviceSecret,
   ) async {
-    final client = HttpClient();
-    try {
-      client.connectionTimeout = const Duration(seconds: 15);
-      final request = await client
-          .getUrl(uri)
-          .timeout(const Duration(seconds: 20));
-      if (deviceSecret != null)
-        request.headers.set('x-device-secret', deviceSecret);
-      if (apiKey != null) {
-        request.headers.set('apikey', apiKey);
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
-      }
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-      );
-      final body = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 20));
-      final json = jsonDecode(body) as Map<String, dynamic>;
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception(json['error'] ?? 'HTTP ${response.statusCode}');
-      }
-      return json;
-    } finally {
-      client.close();
+    final request = await client
+        .getUrl(uri)
+        .timeout(const Duration(seconds: 20));
+    if (deviceSecret != null)
+      request.headers.set('x-device-secret', deviceSecret);
+    if (apiKey != null) {
+      request.headers.set('apikey', apiKey);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
     }
+    final response = await request.close().timeout(
+      const Duration(seconds: 20),
+    );
+    final body = await response
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 20));
+    final json = jsonDecode(body) as Map<String, dynamic>;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(json['error'] ?? 'HTTP ${response.statusCode}');
+    }
+    return json;
   }
 }

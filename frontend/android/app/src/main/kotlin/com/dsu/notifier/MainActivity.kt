@@ -21,11 +21,35 @@ class MainActivity : FlutterActivity() {
     private val channelName = "dsu_notifier/native"
     private val notificationChannel = "new_notices"
     private val permissionRequest = 1001
+    private var nativeChannel: MethodChannel? = null
+    private var pendingNoticeUrl: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingNoticeUrl = extractSafeNoticeUrl(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val url = extractSafeNoticeUrl(intent) ?: return
+        val channel = nativeChannel
+        if (channel != null) {
+            channel.invokeMethod("openNoticeTab", mapOf("url" to url))
+        } else {
+            pendingNoticeUrl = url
+        }
+    }
+
+    private fun extractSafeNoticeUrl(intent: Intent?): String? =
+        safeNoticeUri(intent?.getStringExtra("notice_url"))?.toString()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         createNotificationChannel()
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        nativeChannel = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "deviceIdentity" -> {
                     val preferences = getSharedPreferences("device_identity", MODE_PRIVATE)
@@ -33,6 +57,32 @@ class MainActivity : FlutterActivity() {
                     val secret = preferences.getString("secret", null) ?: ByteArray(32).also { SecureRandom().nextBytes(it) }.let { Base64.encodeToString(it, Base64.NO_WRAP or Base64.URL_SAFE) }
                     preferences.edit().putString("id", id).putString("secret", secret).commit()
                     result.success(mapOf("id" to id, "secret" to secret))
+                }
+                "readCache" -> {
+                    val key = call.argument<String>("key")
+                    if (key.isNullOrEmpty()) {
+                        result.success(null)
+                    } else {
+                        val prefs = getSharedPreferences("dsu_local_cache", MODE_PRIVATE)
+                        result.success(prefs.getString(key, null))
+                    }
+                }
+                "writeCache" -> {
+                    val key = call.argument<String>("key")
+                    val value = call.argument<String>("value")
+                    if (!key.isNullOrEmpty()) {
+                        val prefs = getSharedPreferences("dsu_local_cache", MODE_PRIVATE)
+                        prefs.edit().apply {
+                            if (value == null) remove(key) else putString(key, value)
+                            apply()
+                        }
+                    }
+                    result.success(null)
+                }
+                "consumeInitialNoticeUrl" -> {
+                    val url = pendingNoticeUrl
+                    pendingNoticeUrl = null
+                    result.success(url)
                 }
                 "openNotificationSettings" -> {
                     val settingsIntent = if (Build.VERSION.SDK_INT >= 26) {

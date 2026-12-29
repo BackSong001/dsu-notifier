@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'api_client.dart';
 import 'cafeteria_pages.dart';
 import 'settings_page.dart';
+import 'skeleton_widgets.dart';
 import 'models/notice.dart';
 
 const _native = MethodChannel('dsu_notifier/native');
@@ -27,6 +29,40 @@ const _boards = <({String code, String label})>[
   (code: 'MN2000195', label: '장학'),
   (code: 'MN2000196', label: '입찰'),
 ];
+
+const _cacheTtl = Duration(seconds: 60);
+
+/// 알림 URL에서 동서대학교 게시판 코드를 추출한다.
+String? boardCodeFromNoticeUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host != 'www.dongseo.ac.kr') {
+    return null;
+  }
+  final pCode = uri.queryParameters['pCode'];
+  if (pCode == null) return null;
+  for (final board in _boards) {
+    if (board.code == pCode) return board.code;
+  }
+  return null;
+}
+
+class _CachedNoticePage {
+  const _CachedNoticePage({
+    required this.items,
+    required this.nextCursor,
+    required this.totalCount,
+    required this.fetchedAt,
+  });
+
+  final List<Notice> items;
+  final String? nextCursor;
+  final int totalCount;
+  final DateTime fetchedAt;
+
+  bool get isFresh => DateTime.now().difference(fetchedAt) < _cacheTtl;
+}
 
 enum _CafeteriaMenuType {
   info,
@@ -169,7 +205,10 @@ class _GlobalVillageMealPlanPageState
       ),
       body: SafeArea(
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20, 20, 20, 20),
+                child: NoticeCardSkeletonList(),
+              )
             : _error != null
             ? Center(
                 child: Padding(
@@ -363,7 +402,9 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   bool get _canSaveNotice => _fixtureMode || _savedReady;
   final _alarmBoards = <String>{};
   final _savedNotices = <String>{};
+  final _pageCache = <String, _CachedNoticePage>{};
   StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
+  bool _ownsClient = false;
 
   @override
   void initState() {
@@ -371,12 +412,18 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     WidgetsBinding.instance.addObserver(this);
     _permissionGranted = widget.initialPermissionGranted;
     _notices = [...(widget.initialNotices ?? <Notice>[])];
-    _client =
-        widget.client ??
-        (_apiUrl.isEmpty
-            ? null
-            : NoticeApiClient(baseUrl: _apiUrl, apiKey: _apiKey));
+    if (widget.client != null) {
+      _client = widget.client;
+    } else if (_apiUrl.isNotEmpty) {
+      _client = NoticeApiClient(baseUrl: _apiUrl, apiKey: _apiKey);
+      _ownsClient = true;
+    }
     _deviceId = widget.deviceId;
+    if (!_fixtureMode) {
+      _native.setMethodCallHandler(_handleNativeCall);
+      _consumeInitialNoticeUrl();
+      if (widget.client == null) _hydrateLocalCache();
+    }
     _loadNotices();
     if (widget.client == null && !_fixtureMode) _registerForPush();
     if (_deviceId != null) _restorePreferences();
@@ -386,11 +433,150 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   void dispose() {
     _exitWindow?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    if (!_fixtureMode) _native.setMethodCallHandler(null);
+    if (_ownsClient) _client?.close();
     _searchController.dispose();
     _scrollController.dispose();
     _foregroundMessageSubscription?.cancel();
     _tokenSubscription?.cancel();
     super.dispose();
+  }
+
+  Future<dynamic> _handleNativeCall(MethodCall call) async {
+    if (call.method == 'openNoticeTab') {
+      final args = call.arguments;
+      final url = args is Map ? args['url'] as String? : null;
+      if (url != null) _handleIncomingNoticeUrl(url);
+    }
+  }
+
+  Future<void> _consumeInitialNoticeUrl() async {
+    try {
+      final url = await _native.invokeMethod<String>('consumeInitialNoticeUrl');
+      if (mounted && url != null && url.isNotEmpty) {
+        _handleIncomingNoticeUrl(url);
+      }
+    } catch (_) {}
+  }
+
+  void _handleIncomingNoticeUrl(String url) {
+    final boardCode = boardCodeFromNoticeUrl(url);
+    if (boardCode != null) {
+      _selectBoard(boardCode);
+    } else if (_selectedMenu != '홈') {
+      _activateMenu('홈');
+    }
+  }
+
+  Future<String?> _readLocalCache(String key) async {
+    try {
+      return await _native.invokeMethod<String>('readCache', {'key': key});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeLocalCache(String key, String value) async {
+    try {
+      await _native.invokeMethod<void>('writeCache', {
+        'key': key,
+        'value': value,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _hydrateLocalCache() async {
+    final values = await Future.wait([
+      _readLocalCache('alarm_boards'),
+      _readLocalCache('saved_notices'),
+      _readLocalCache('dashboard_notices'),
+    ]);
+    if (!mounted) return;
+    final alarmRaw = values[0];
+    final savedRaw = values[1];
+    final dashboardRaw = values[2];
+
+    setState(() {
+      if (alarmRaw != null && !_boardsReady) {
+        try {
+          final decoded = jsonDecode(alarmRaw) as Map<String, dynamic>;
+          _alarmBoards
+            ..clear()
+            ..addAll(decoded.keys.where((k) => decoded[k] == true));
+          if (decoded.isNotEmpty) _hasExplicitBoardPreferences = true;
+          _boardsReady = true;
+        } catch (_) {}
+      }
+      if (savedRaw != null && !_savedReady) {
+        try {
+          final decoded = (jsonDecode(savedRaw) as List<dynamic>)
+              .whereType<String>();
+          _savedNotices
+            ..clear()
+            ..addAll(decoded);
+          _savedReady = true;
+        } catch (_) {}
+      }
+      if (dashboardRaw != null && _selectedMenu == '홈' && _notices.isEmpty) {
+        try {
+          final decoded = (jsonDecode(dashboardRaw) as List<dynamic>)
+              .map((e) => Notice.fromJson(e as Map<String, dynamic>))
+              .toList();
+          if (decoded.isNotEmpty) {
+            _notices = decoded;
+            _totalCount = decoded.length;
+          }
+        } catch (_) {}
+      }
+    });
+  }
+
+  void _persistBoardPreferencesCache() {
+    if (_fixtureMode || widget.client != null) return;
+    final map = {
+      for (final board in _boards) board.code: _alarmBoards.contains(board.code),
+    };
+    _writeLocalCache('alarm_boards', jsonEncode(map));
+  }
+
+  void _persistSavedNoticesCache() {
+    if (_fixtureMode || widget.client != null) return;
+    _writeLocalCache('saved_notices', jsonEncode(_savedNotices.toList()));
+  }
+
+  void _persistDashboardCache(List<Notice> items) {
+    if (_fixtureMode || widget.client != null) return;
+    final sorted = items
+        .where((n) => n.importanceStatus != 'failed')
+        .toList()
+      ..sort(_compareByLatest);
+    final compact = sorted
+        .take(5)
+        .map(
+          (n) => {
+            'id': n.id,
+            'board_code': n.boardCode,
+            'board_name': n.boardName,
+            'source_idx': n.sourceIdx,
+            'number': n.number,
+            'title': n.title,
+            'author': n.author,
+            'published_at': n.publishedAt,
+            'view_count': n.viewCount,
+            'url': n.url,
+            'is_notice': n.isNotice,
+            'importance_status': n.importanceStatus,
+            'first_collected_at': n.firstCollectedAt,
+          },
+        )
+        .toList();
+    _writeLocalCache('dashboard_notices', jsonEncode(compact));
+  }
+
+  int _compareByLatest(Notice a, Notice b) {
+    final byDate = b.publishedAt.compareTo(a.publishedAt);
+    if (byDate != 0) return byDate;
+    return (b.firstCollectedAt ?? '').compareTo(a.firstCollectedAt ?? '');
   }
 
   @override
@@ -401,7 +587,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
         widget.client == null &&
         _apiUrl.isNotEmpty) {
       _updatePermission();
-      _loadNotices(resetPage: true); // Auto-refresh on resume for new notices
+      _loadNotices(resetPage: true, forceRefresh: true); // Auto-refresh on resume for new notices
     }
   }
 
@@ -457,6 +643,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
         ..clear()
         ..addAll(allEnabled.keys);
     });
+    _persistBoardPreferencesCache();
   }
 
   Future<void> _updatePermission() async {
@@ -511,6 +698,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
           ..clear()
           ..addAll(boards.keys.where((key) => boards[key] == true));
       });
+      _persistBoardPreferencesCache();
     }
 
     Future<void> loadSaved() async {
@@ -522,13 +710,14 @@ class _NoticeHomePageState extends State<NoticeHomePage>
             ..clear()
             ..addAll(saved);
         });
+        _persistSavedNoticesCache();
       }
     }
 
     try {
       await Future.wait([
-        if (!_boardsReady) loadBoards(),
-        if (!_savedReady) loadSaved(),
+        loadBoards(),
+        loadSaved(),
       ], eagerError: true);
     } catch (_) {
       if (current()) setState(() => _pushError = '설정을 불러오지 못했습니다. 다시 연결해 주세요.');
@@ -539,15 +728,28 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     if (_apiUrl.isEmpty || _registering) return;
     _registering = true;
     try {
-      final identity = await _native.invokeMapMethod<String, String>(
+      final identityFuture = _native.invokeMapMethod<String, String>(
         'deviceIdentity',
       );
+      final registeredFlagFuture = _readLocalCache('device_registered');
+      final identity = await identityFuture;
+      final alreadyRegistered = (await registeredFlagFuture) == '1';
       if (identity == null) throw StateError('DEVICE_IDENTITY_UNAVAILABLE');
-      _client = NoticeApiClient(
-        baseUrl: _apiUrl,
-        apiKey: _apiKey,
-        deviceSecret: identity['secret'],
-      );
+      if (_client != null) {
+        _client!.deviceSecret = identity['secret'];
+      } else {
+        _client = NoticeApiClient(
+          baseUrl: _apiUrl,
+          apiKey: _apiKey,
+          deviceSecret: identity['secret'],
+        );
+        _ownsClient = true;
+      }
+      if (alreadyRegistered && mounted) {
+        setState(() => _deviceId = identity['id']);
+        // 기등록 기기는 Firebase 토큰 대기 없이 즉시 설정을 병렬 복원한다.
+        unawaited(_restorePreferences());
+      }
       await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
       final messaging = FirebaseMessaging.instance;
@@ -569,14 +771,17 @@ class _NoticeHomePageState extends State<NoticeHomePage>
             platform: 'android',
             groupedNotifications: true,
           );
+          _writeLocalCache('device_registered', '1');
           if (!mounted) return;
           setState(() {
             _deviceId = identity['id'];
             _pushError = null;
           });
-          await _restorePreferences();
+          if (!alreadyRegistered || !_boardsReady || !_savedReady) {
+            await _restorePreferences();
+          }
           if (mounted && _selectedMenu == '저장된 공지')
-            await _loadNotices(resetPage: true);
+            await _loadNotices(resetPage: true, forceRefresh: true);
         } catch (_) {
           if (mounted)
             setState(() => _pushError = '알림 연결에 실패했습니다. 다시 연결해 주세요.');
@@ -602,14 +807,26 @@ class _NoticeHomePageState extends State<NoticeHomePage>
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
-    await _loadNotices(resetPage: true);
+    _pageCache.clear();
+    await _loadNotices(resetPage: true, forceRefresh: true);
   }
 
   void _resetScroll() {
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
-  Future<void> _loadNotices({bool resetPage = false}) async {
+  String? _cacheKeyFor(String menu, String board) {
+    if (menu == '홈') return '홈';
+    if (menu == '공지사항' && _page == 1 && _query.trim().isEmpty) {
+      return 'board:$board';
+    }
+    return null;
+  }
+
+  Future<void> _loadNotices({
+    bool resetPage = false,
+    bool forceRefresh = false,
+  }) async {
     if (resetPage) {
       _resetScroll();
       _page = 1;
@@ -626,11 +843,27 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     final menu = _selectedMenu;
     if (menu == '알람설정') return;
     final board = _selectedBoard;
-    setState(() {
-      _loading = true;
-      _loadError = null;
-    });
+    final cacheKey = _cacheKeyFor(menu, board);
+    final cached = cacheKey != null ? _pageCache[cacheKey] : null;
+    if (!forceRefresh && cached != null) {
+      setState(() {
+        _notices = cached.items;
+        _nextCursor = cached.nextCursor;
+        _totalCount = cached.totalCount;
+        _loadError = null;
+        _loading = false;
+      });
+      if (cached.isFresh) return;
+    } else {
+      final hasVisibleItems = menu == '홈' && _notices.isNotEmpty;
+      setState(() {
+        _loading = !hasVisibleItems;
+        _loadError = null;
+        if (menu != '홈') _notices = [];
+      });
+    }
     try {
+      // list_notice_page가 is_notice 우선 정렬이므로 홈 최근 공지는 고정 공지 외 일반 최신 공지를 포함해 조회한다.
       final result = menu == '홈'
           ? await _client!.getNotices(limit: 100)
           : menu == '저장된 공지'
@@ -649,16 +882,26 @@ class _NoticeHomePageState extends State<NoticeHomePage>
               search: _query,
             );
       if (!mounted || generation != _loadGeneration) return;
+      final total = result.totalCount ?? result.items.length;
+      if (cacheKey != null) {
+        _pageCache[cacheKey] = _CachedNoticePage(
+          items: result.items,
+          nextCursor: result.nextCursor,
+          totalCount: total,
+          fetchedAt: DateTime.now(),
+        );
+      }
+      if (menu == '홈') _persistDashboardCache(result.items);
       setState(() {
         _notices = result.items;
         _nextCursor = result.nextCursor;
-        _totalCount = result.totalCount ?? _notices.length;
+        _totalCount = total;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _resetScroll();
       });
     } catch (error) {
-      if (mounted && generation == _loadGeneration)
+      if (mounted && generation == _loadGeneration && cached == null)
         setState(() => _loadError = '목록을 불러오지 못했습니다: $error');
     } finally {
       if (mounted && generation == _loadGeneration)
@@ -695,7 +938,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     final latest = _notices
         .where((notice) => notice.importanceStatus != 'failed')
         .toList()
-      ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+      ..sort(_compareByLatest);
     return latest.take(5).toList();
   }
 
@@ -871,7 +1114,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     try {
       if (!_fixtureMode)
         await _client!.savePreferences(_deviceId!, {boardCode: enabled});
-      if (mounted)
+      if (mounted) {
         setState(() {
           if (enabled) {
             _alarmBoards.add(boardCode);
@@ -879,6 +1122,8 @@ class _NoticeHomePageState extends State<NoticeHomePage>
             _alarmBoards.remove(boardCode);
           }
         });
+        _persistBoardPreferencesCache();
+      }
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -904,7 +1149,10 @@ class _NoticeHomePageState extends State<NoticeHomePage>
           _savedNotices.remove(noticeId);
         }
       });
-      if (_selectedMenu == '저장된 공지') await _loadNotices(resetPage: true);
+      _persistSavedNoticesCache();
+      if (_selectedMenu == '저장된 공지') {
+        await _loadNotices(resetPage: true, forceRefresh: true);
+      }
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -943,7 +1191,8 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     }
   }
 
-  Future<void> _refreshNotices() => _loadNotices(resetPage: true);
+  Future<void> _refreshNotices() =>
+      _loadNotices(resetPage: true, forceRefresh: true);
 
   @override
   Widget build(BuildContext context) {
@@ -1055,26 +1304,24 @@ class _NoticeHomePageState extends State<NoticeHomePage>
               );
             }
             if (hasStatus) {
+              if (_loading) return const NoticeCardSkeletonList();
               return SizedBox(
                 height: 220,
                 child: Center(
-                  child: _loading
-                      ? const CircularProgressIndicator()
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _loadError ?? '조건에 맞는 공지사항이 없습니다.',
-                              textAlign: TextAlign.center,
-                            ),
-                            TextButton(
-                              onPressed: () => _loadNotices(resetPage: true),
-                              child: Text(
-                                _loadError == null ? '새로고침' : '다시 시도',
-                              ),
-                            ),
-                          ],
-                        ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _loadError ?? '조건에 맞는 공지사항이 없습니다.',
+                        textAlign: TextAlign.center,
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            _loadNotices(resetPage: true, forceRefresh: true),
+                        child: Text(_loadError == null ? '새로고침' : '다시 시도'),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }
@@ -1199,10 +1446,7 @@ class _NoticeHomePageState extends State<NoticeHomePage>
             ],
           ),
           if (_loading && latest.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 36),
-              child: Center(child: CircularProgressIndicator()),
-            )
+            const DashboardNoticeSkeleton()
           else if (_loadError != null && latest.isEmpty)
             _dashboardMessage(_loadError!, '다시 시도', _refreshNotices)
           else if (latest.isEmpty)
