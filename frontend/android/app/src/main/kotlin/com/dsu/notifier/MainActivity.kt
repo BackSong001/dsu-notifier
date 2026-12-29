@@ -13,6 +13,13 @@ import android.provider.Settings
 import java.util.UUID
 import java.security.SecureRandom
 import android.util.Base64
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.InstallStateUpdatedListener
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.InstallStatus
+import com.google.android.play.core.install.model.UpdateAvailability
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -21,12 +28,38 @@ class MainActivity : FlutterActivity() {
     private val channelName = "dsu_notifier/native"
     private val notificationChannel = "new_notices"
     private val permissionRequest = 1001
+    private val appUpdateRequest = 1002
     private var nativeChannel: MethodChannel? = null
     private var pendingNoticeUrl: String? = null
+    private lateinit var appUpdateManager: AppUpdateManager
+    private var updateListenerRegistered = false
+    private val installStateListener = InstallStateUpdatedListener { state ->
+        if (state.installStatus() == InstallStatus.DOWNLOADED) {
+            nativeChannel?.invokeMethod("appUpdateDownloaded", null)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appUpdateManager = AppUpdateManagerFactory.create(this)
         pendingNoticeUrl = extractSafeNoticeUrl(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appUpdateManager.appUpdateInfo.addOnSuccessListener { info ->
+            if (info.installStatus() == InstallStatus.DOWNLOADED) {
+                nativeChannel?.invokeMethod("appUpdateDownloaded", null)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        if (updateListenerRegistered) {
+            appUpdateManager.unregisterListener(installStateListener)
+            updateListenerRegistered = false
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -84,6 +117,14 @@ class MainActivity : FlutterActivity() {
                     pendingNoticeUrl = null
                     result.success(url)
                 }
+                "checkForAppUpdate" -> {
+                    checkForFlexibleUpdate()
+                    result.success(null)
+                }
+                "completeAppUpdate" -> {
+                    appUpdateManager.completeUpdate()
+                    result.success(null)
+                }
                 "openNotificationSettings" -> {
                     val settingsIntent = if (Build.VERSION.SDK_INT >= 26) {
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -118,6 +159,33 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun checkForFlexibleUpdate() {
+        appUpdateManager.appUpdateInfo.addOnSuccessListener { info ->
+            if (info.installStatus() == InstallStatus.DOWNLOADED) {
+                nativeChannel?.invokeMethod("appUpdateDownloaded", null)
+                return@addOnSuccessListener
+            }
+            if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
+                info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)
+            ) {
+                if (!updateListenerRegistered) {
+                    appUpdateManager.registerListener(installStateListener)
+                    updateListenerRegistered = true
+                }
+                try {
+                    appUpdateManager.startUpdateFlowForResult(
+                        info,
+                        this,
+                        AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build(),
+                        appUpdateRequest,
+                    )
+                } catch (_: Exception) {
+                    // 사이드로드/미지원 환경에서는 앱 사용을 방해하지 않는다.
+                }
             }
         }
     }

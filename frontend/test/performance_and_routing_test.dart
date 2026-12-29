@@ -198,4 +198,39 @@ void main() {
     expect(find.text('장학 공지사항'), findsOneWidget);
     expect(find.text('공지-MN2000195'), findsOneWidget);
   });
+
+  testWidgets('shows restart prompt when Play flexible update is downloaded', (
+    tester,
+  ) async {
+    const channel = MethodChannel('dsu_notifier/native');
+    var completed = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'completeAppUpdate') completed = true;
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    final client = TrackingNoticeClient();
+    await tester.pumpWidget(DsuNotifierApp(client: client));
+    await tester.pumpAndSettle();
+
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('appUpdateDownloaded'),
+          ),
+          (_) {},
+        );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('새 버전 업데이트가 준비되었습니다'), findsOneWidget);
+    await tester.tap(find.text('재시작'));
+    await tester.pumpAndSettle();
+    expect(completed, isTrue);
+  });
 }

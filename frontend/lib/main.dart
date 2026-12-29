@@ -422,7 +422,10 @@ class _NoticeHomePageState extends State<NoticeHomePage>
     if (!_fixtureMode) {
       _native.setMethodCallHandler(_handleNativeCall);
       _consumeInitialNoticeUrl();
-      if (widget.client == null) _hydrateLocalCache();
+      if (widget.client == null) {
+        _hydrateLocalCache();
+        _checkForAppUpdate();
+      }
     }
     _loadNotices();
     if (widget.client == null && !_fixtureMode) _registerForPush();
@@ -447,7 +450,33 @@ class _NoticeHomePageState extends State<NoticeHomePage>
       final args = call.arguments;
       final url = args is Map ? args['url'] as String? : null;
       if (url != null) _handleIncomingNoticeUrl(url);
+    } else if (call.method == 'appUpdateDownloaded') {
+      _showUpdateDownloadedSnackBar();
     }
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    try {
+      await _native.invokeMethod<void>('checkForAppUpdate');
+    } catch (_) {}
+  }
+
+  void _showUpdateDownloadedSnackBar() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('새 버전 업데이트가 준비되었습니다. 재시작하여 적용해 주세요.'),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(
+          label: '재시작',
+          onPressed: () async {
+            try {
+              await _native.invokeMethod<void>('completeAppUpdate');
+            } catch (_) {}
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _consumeInitialNoticeUrl() async {

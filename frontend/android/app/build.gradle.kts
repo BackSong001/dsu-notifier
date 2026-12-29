@@ -10,6 +10,7 @@ plugins {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
 }
 
 val releaseSigning = Properties().apply {
