@@ -2,7 +2,20 @@
 
 **학교 홈페이지를 매번 열어보는 대신, 필요한 공지를 한곳에서 확인하고 새 소식을 알림으로 받습니다.**
 
-동서알리미는 동서대학교의 주요 공지 게시판을 모아 보여주는 개인 사용 목적의 Android 앱입니다. 수강신청 일정, 장학금 신청, 채용 소식처럼 놓치기 쉬운 정보를 게시판별로 살펴보고, 관심 있는 게시판만 골라 알림을 받을 수 있습니다. 회원가입이나 Google 로그인 없이 설치한 기기를 등록해 사용합니다.
+<p>
+  <a href="https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko">
+    <img src="https://img.shields.io/badge/Google_Play-동서알리미_다운로드-E11837?style=for-the-badge&logo=google-play&logoColor=white" alt="Google Play에서 동서알리미 다운로드">
+  </a>
+  <a href="https://backsong001.github.io/dsu-notifier/">
+    <img src="https://img.shields.io/badge/Web-공식_안내_페이지-333333?style=for-the-badge" alt="동서알리미 공식 안내 페이지">
+  </a>
+</p>
+
+- **Google Play 스토어:** https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko
+- **패키지 ID:** `com.dsu.notifier`
+- **공식 안내 페이지:** https://backsong001.github.io/dsu-notifier/
+
+동서알리미는 동서대학교의 주요 공지 게시판을 모아 보여주는 Android 앱입니다. 수강신청 일정, 장학금 신청, 채용 소식처럼 놓치기 쉬운 정보를 게시판별로 살펴보고, 관심 있는 게시판만 골라 알림을 받을 수 있습니다. 회원가입이나 Google 로그인 없이 설치한 기기를 등록해 사용합니다.
 
 ## 이런 순간을 위해 만들었습니다
 
@@ -117,17 +130,21 @@ flowchart TD
 
 ## 현재 범위와 더 살펴볼 자료
 
-Android 개인 설치를 우선합니다. iOS, 키워드별 알림, 학과별 게시판 확장, 사용자 계정과 기기 간 동기화는 현재 제공하지 않습니다. 메뉴에 ‘추후 예정’으로 보이는 항목은 사용 가능한 기능에 포함하지 않습니다.
+Google Play 스토어에서 Android 앱([`com.dsu.notifier`](https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko))을 무료로 설치할 수 있습니다. iOS, 키워드별 알림, 학과별 게시판 확장, 사용자 계정과 기기 간 동기화는 현재 제공하지 않습니다. 메뉴에 ‘추후 예정’으로 보이는 항목은 사용 가능한 기능에 포함하지 않습니다.
 
-설치용 APK는 로컬 빌드 산출물이며 이 README에서 공개 다운로드를 제공하지 않습니다. 직접 빌드하거나 운영 환경을 구성하려면 아래 문서를 참고하세요. 서버 설정 없이 실행하면 공지 목록을 불러올 수 없습니다.
+직접 빌드하거나 운영 환경을 구성하려면 아래 문서를 참고하세요. 서버 설정 없이 실행하면 공지 목록을 불러올 수 없습니다.
 
-| 궁금한 내용 | 문서 |
+| 궁금한 내용 | 문서 / 링크 |
 | --- | --- |
+| 앱 다운로드 (Google Play) | [동서알리미 - Google Play](https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko) |
+| 공식 안내 페이지 | [backsong001.github.io/dsu-notifier](https://backsong001.github.io/dsu-notifier/) |
+| 개인정보처리방침 · 이용약관 · 데이터 삭제 | [개인정보처리방침](https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/privacy) · [이용약관](https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/terms) · [데이터 삭제 안내](https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/deletion) |
 | 제품의 목표와 기능 범위 | [제품 기획서](docs/PRD.md) |
 | 화면 구성과 컴포넌트 기준 | [디자인 시스템](docs/DESIGN_SYSTEM.md) · [컴포넌트](docs/COMPONENTS.md) |
 | 데이터 구조와 처리 방식 | [기술 설계서](docs/TRD.md) · [API 명세](docs/API_SPEC.md) |
 | 빌드, 환경 설정, 배포와 검증 기록 | [출시·운영 가이드](docs/RELEASE.md) |
 | 기능별 확인 항목 | [테스트 케이스](docs/TEST_CASE.md) |
+| 검색 노출·홍보 글 초안 | [SEO 홍보 초안](docs/SEO_PROMOTION_DRAFTS.md) |
 
 테스트·운영 프로젝트와 기기 토큰은 분리해 관리합니다. 환경 파일, Firebase 설정 파일, 서명 키와 서버 비밀값은 Git에 포함하지 않습니다.
 

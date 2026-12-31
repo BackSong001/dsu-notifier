@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>동서알리미 (DSU Notifier) - 동서대학교 공지 알림 앱 | Google Play</title>
+  <meta name="description" content="동서대학교 주요 공지(학사·공지/행사·취업·모집·장학·입찰)를 한곳에서 확인하고 새 공지를 푸시 알림으로 받아보는 무료 Android 앱 동서알리미(com.dsu.notifier). 로그인 없이 바로 설치해 사용하세요.">
+  <meta name="keywords" content="동서알리미, DSU Notifier, 동서대학교 공지, 동서대 알림, 동서대 장학금, 동서대 학사공지, com.dsu.notifier, Google Play">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://backsong001.github.io/dsu-notifier/">
+  <link rel="icon" type="image/png" href="assets/app-icon.png">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:site_name" content="동서알리미 · DSU Notifier">
+  <meta property="og:title" content="동서알리미 (DSU Notifier) - 동서대학교 공지 알림 앱">
+  <meta property="og:description" content="동서대학교 공지를 모아 보고, 원하는 게시판의 새 공지를 푸시 알림으로 받아보세요. Google Play 무료 다운로드.">
+  <meta property="og:url" content="https://backsong001.github.io/dsu-notifier/">
+  <meta property="og:image" content="https://backsong001.github.io/dsu-notifier/assets/feature-graphic.png">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="동서알리미 (DSU Notifier) - 동서대학교 공지 알림 앱">
+  <meta name="twitter:description" content="동서대학교 학사·장학·취업·모집 공지를 모아 보고 새 글 알림을 받는 무료 Android 앱 (com.dsu.notifier)">
+  <meta name="twitter:image" content="https://backsong001.github.io/dsu-notifier/assets/feature-graphic.png">
+
+  <!-- Structured Data: MobileApplication -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "MobileApplication",
+    "name": "동서알리미",
+    "alternateName": "DSU Notifier",
+    "description": "동서대학교의 주요 공지 게시판(학사, 공지/행사, 취업, 모집, 장학, 입찰)을 모아 보고, 원하는 게시판의 새 공지를 푸시 알림으로 받아볼 수 있는 Android 앱입니다.",
+    "operatingSystem": "Android",
+    "applicationCategory": "EducationApplication",
+    "inLanguage": "ko",
+    "identifier": "com.dsu.notifier",
+    "url": "https://backsong001.github.io/dsu-notifier/",
+    "image": "https://backsong001.github.io/dsu-notifier/assets/app-icon.png",
+    "screenshot": "https://backsong001.github.io/dsu-notifier/assets/notices.png",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.dsu.notifier",
+    "downloadUrl": "https://play.google.com/store/apps/details?id=com.dsu.notifier",
+    "sameAs": [
+      "https://play.google.com/store/apps/details?id=com.dsu.notifier",
+      "https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko",
+      "https://github.com/BackSong001/dsu-notifier"
+    ],
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "KRW"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "BackSong001",
+      "url": "https://github.com/BackSong001"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --primary: #E11837;
+      --primary-hover: #C91430;
+      --primary-light: #FCE8EC;
+      --text: #222222;
+      --text-secondary: #555555;
+      --text-tertiary: #777777;
+      --bg: #FFFFFF;
+      --bg-secondary: #F7F7F8;
+      --border: #EEEEEE;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 1.05rem;
+    }
+
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+
+    .nav-links a:hover { color: var(--primary); }
+
+    .hero {
+      padding: 56px 0 48px;
+      display: grid;
+      grid-template-columns: 1.25fr 0.75fr;
+      gap: 40px;
+      align-items: center;
+    }
+
+    .badge {
+      display: inline-block;
+      background: var(--primary-light);
+      color: var(--primary);
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: 2.25rem;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      margin-bottom: 16px;
+    }
+
+    .lead {
+      font-size: 1.06rem;
+      color: var(--text-secondary);
+      margin-bottom: 28px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.98rem;
+      text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover { background: var(--primary-hover); }
+
+    .btn-secondary {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid #DDDDDD;
+    }
+
+    .btn-secondary:hover { border-color: #BBBBBB; }
+
+    .meta-note {
+      font-size: 0.84rem;
+      color: var(--text-tertiary);
+    }
+
+    .meta-note code {
+      background: var(--bg-secondary);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--text-secondary);
+      font-size: 0.82rem;
+    }
+
+    .screenshot-wrap {
+      display: flex;
+      justify-content: center;
+    }
+
+    .screenshot {
+      width: 100%;
+      max-width: 280px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+    }
+
+    section {
+      padding: 48px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    h2 {
+      font-size: 1.45rem;
+      margin-bottom: 20px;
+      letter-spacing: -0.01em;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .card h3 {
+      font-size: 1.02rem;
+      margin-bottom: 8px;
+    }
+
+    .card p {
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+    }
+
+    .boards {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .board-chip {
+      background: var(--bg);
+      border: 1px solid #E5E5E5;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+
+    .faq {
+      display: grid;
+      gap: 16px;
+    }
+
+    .faq-item {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+
+    .faq-item h3 {
+      font-size: 1rem;
+      margin-bottom: 4px;
+    }
+
+    .faq-item p {
+      font-size: 0.93rem;
+      color: var(--text-secondary);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--bg-secondary);
+      padding: 28px 0;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    footer a {
+      color: var(--text-secondary);
+      text-decoration: none;
+    }
+
+    footer a:hover { color: var(--primary); }
+
+    @media (max-width: 768px) {
+      .hero {
+        grid-template-columns: 1fr;
+        padding: 36px 0 32px;
+      }
+      h1 { font-size: 1.75rem; }
+      .grid { grid-template-columns: 1fr; }
+      .nav-links { gap: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="https://backsong001.github.io/dsu-notifier/">
+        <img src="assets/app-icon.png" alt="동서알리미 앱 아이콘" width="32" height="32">
+        <span>동서알리미</span>
+      </a>
+      <nav class="nav-links" aria-label="주요 링크">
+        <a href="#features">기능</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/BackSong001/dsu-notifier">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" style="border-top: none;">
+      <div>
+        <span class="badge">Android · 무료 · 회원가입 없음</span>
+        <h1>동서대학교 공지를 한곳에서,<br>새 소식은 푸시 알림으로.</h1>
+        <p class="lead">
+          학교 홈페이지를 매번 열어볼 필요 없이 <strong>학사 · 공지/행사 · 취업 · 모집 · 장학 · 입찰</strong> 게시판의 새 공지를
+          동서알리미(DSU Notifier) 앱에서 바로 확인하고 알림으로 받아보세요.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko" rel="noopener">
+            Google Play에서 다운로드
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/BackSong001/dsu-notifier" rel="noopener">
+            GitHub 저장소 보기
+          </a>
+        </div>
+        <p class="meta-note">
+          패키지 ID: <code>com.dsu.notifier</code> · 비공식 동서대학교 공지 알림 앱
+        </p>
+      </div>
+      <div class="screenshot-wrap">
+        <img class="screenshot" src="assets/notices.png" alt="동서알리미 앱 실제 실행 화면: 게시판 탭, 제목 검색, 고정 공지 목록">
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>주요 기능</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>관심 게시판 푸시 알림</h3>
+          <p>필요한 게시판의 종 버튼만 켜두면 10분 주기로 새 공지를 감지해 Android 푸시 알림으로 알려줍니다.</p>
+        </div>
+        <div class="card">
+          <h3>빠른 제목 검색 &amp; 북마크</h3>
+          <p>게시판별로 제목 검색을 지원하며, 다시 보고 싶은 일반 공지는 별표로 저장해 모아 볼 수 있습니다.</p>
+        </div>
+        <div class="card">
+          <h3>로그인 없이 바로 사용</h3>
+          <p>회원가입이나 Google 로그인 없이 설치 기기 기준으로 구독과 저장 상태를 안전하게 관리합니다.</p>
+        </div>
+      </div>
+
+      <h3 style="margin-top: 28px; font-size: 1.05rem;">모아보는 게시판</h3>
+      <div class="boards">
+        <span class="board-chip">학사</span>
+        <span class="board-chip">공지/행사</span>
+        <span class="board-chip">취업</span>
+        <span class="board-chip">모집</span>
+        <span class="board-chip">장학</span>
+        <span class="board-chip">입찰</span>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>자주 묻는 질문</h2>
+      <div class="faq">
+        <div class="faq-item">
+          <h3>동서알리미(com.dsu.notifier)는 어디서 설치할 수 있나요?</h3>
+          <p>
+            <a href="https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko" style="color: var(--primary);">Google Play 스토어 (동서알리미)</a>에서
+            Android 기기에 무료로 설치할 수 있습니다.
+          </p>
+        </div>
+        <div class="faq-item">
+          <h3>동서대학교 공식 앱인가요?</h3>
+          <p>아니요. 학생 편의를 위해 공개된 학교 공지 게시판을 모아 보여주는 개인 개발 비공식 앱입니다. 공지 카드를 누르면 동서대학교 원문 페이지로 이동합니다.</p>
+        </div>
+        <div class="faq-item">
+          <h3>알림은 얼마나 자주 확인하나요?</h3>
+          <p>운영 기준 10분마다 6개 게시판을 확인하고, 1분마다 발송 대기열을 처리합니다. 실제 도착 시각은 네트워크와 기기 절전 설정의 영향을 받을 수 있습니다.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© 2026 동서알리미 (DSU Notifier) · 패키지 ID <code>com.dsu.notifier</code></div>
+      <div class="footer-links">
+        <a href="https://play.google.com/store/apps/details?id=com.dsu.notifier&hl=ko">Google Play</a>
+        <a href="https://github.com/BackSong001/dsu-notifier">GitHub</a>
+        <a href="https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/privacy">개인정보처리방침</a>
+        <a href="https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/terms">이용약관</a>
+        <a href="https://qaohowlntxcibkosaemj.supabase.co/functions/v1/legal/deletion">데이터 삭제 안내</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://backsong001.github.io/dsu-notifier/sitemap.xml
